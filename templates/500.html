@@ -1,0 +1,21 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Something went wrong | Intelicommunity</title>
+    <link rel="stylesheet" href="{% static 'dashboard/site.css' %}">
+</head>
+<body>
+    <main id="main-content" class="page-shell">
+        <section class="coming-soon-panel" aria-labelledby="error-title">
+            <p class="eyebrow">500 · SERVER ERROR</p>
+            <span class="coming-soon-mark" aria-hidden="true">!</span>
+            <h1 id="error-title">Something went wrong.</h1>
+            <p>We couldn't complete your request. Please try again later.</p>
+            <a class="button" href="/discussions/">Return to discussions</a>
+        </section>
+    </main>
+</body>
+</html>
