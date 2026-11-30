@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
 
@@ -30,6 +31,20 @@ class AccountFeatureTests(TestCase):
         labels = {value for value, _label in User.Role.choices}
 
         self.assertEqual(labels, {'STANDARD_USER', 'MODERATOR', 'ADMINISTRATOR'})
+
+    def test_database_rejects_roles_outside_defined_choices(self):
+        user = User.objects.create_user(
+            username='member',
+            email='member@example.com',
+            password='Safe-password-872!',
+        )
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                User.objects.filter(pk=user.pk).update(role='UNAUTHORIZED_ROLE')
+
+        user.refresh_from_db()
+        self.assertEqual(user.role, User.Role.STANDARD_USER)
 
     def test_registration_rejects_duplicate_email_case_insensitively(self):
         User.objects.create_user(

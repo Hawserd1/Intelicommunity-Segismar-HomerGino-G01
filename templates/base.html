@@ -20,6 +20,7 @@
                 <a href="{% url 'community:discussion_list' %}">Discussions</a>
                 {% if user.is_authenticated %}
                     <a href="{% url 'dashboard:home' %}">Dashboard</a>
+                    <a href="{% url 'dashboard:notifications' %}">Notifications</a>
                     <a href="{% url 'accounts:profile' %}">My profile</a>
                     {% if user.is_staff %}
                         <a href="{% url 'admin:index' %}">Django admin</a>

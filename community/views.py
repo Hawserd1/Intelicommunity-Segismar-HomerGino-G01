@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import CharField, Count, OuterRef, Prefetch, Q, Subquery, Value
 from django.http import HttpResponseBadRequest, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
@@ -12,7 +13,15 @@ from django.views.generic import CreateView, DeleteView, DetailView, ListView, U
 from accounts.models import CustomUser
 
 from .forms import ContentReportForm, DiscussionForm, ReplyForm
-from .models import CommunitySection, ContentReport, Discussion, Reply, Tag, Vote
+from .models import (
+    CommunitySection,
+    ContentReport,
+    Discussion,
+    Notification,
+    Reply,
+    Tag,
+    Vote,
+)
 
 
 DISCUSSION_SORTS = {
@@ -292,7 +301,16 @@ def add_reply(request, pk):
         reply = form.save(commit=False)
         reply.author = request.user
         reply.discussion = discussion
-        reply.save()
+        with transaction.atomic():
+            reply.save()
+            if discussion.author_id != request.user.pk:
+                Notification.objects.create(
+                    recipient_id=discussion.author_id,
+                    actor=request.user,
+                    discussion=discussion,
+                    reply=reply,
+                    kind=Notification.Kind.REPLY,
+                )
         messages.success(request, 'Your reply has been added.')
         return redirect(discussion)
 
@@ -427,13 +445,14 @@ def _toggle_vote(request, *, discussion_pk=None, reply_pk=None):
     if value not in Vote.Value.values:
         return HttpResponseBadRequest('Choose either an upvote or a downvote.')
 
+    reply = None
     if discussion_pk is not None:
         discussion = get_object_or_404(Discussion, pk=discussion_pk)
         target_filters = {'discussion': discussion}
         redirect_url = discussion.get_absolute_url()
     else:
         reply = get_object_or_404(
-            Reply.objects.select_related('discussion'),
+            Reply.objects.select_related('discussion', 'author'),
             pk=reply_pk,
         )
         discussion = reply.discussion
@@ -441,19 +460,30 @@ def _toggle_vote(request, *, discussion_pk=None, reply_pk=None):
         redirect_url = f'{discussion.get_absolute_url()}#reply-{reply.pk}'
 
     vote_filters = {'user': request.user, **target_filters}
-    vote, created = Vote.objects.get_or_create(
-        **vote_filters,
-        defaults={'value': value},
-    )
-    if created:
-        messages.success(request, 'Your vote has been recorded.')
-    elif vote.value == value:
-        vote.delete()
-        messages.success(request, 'Your vote has been removed.')
-    else:
-        vote.value = value
-        vote.save(update_fields=('value', 'updated_at'))
-        messages.success(request, 'Your vote has been changed.')
+    with transaction.atomic():
+        vote, created = Vote.objects.get_or_create(
+            **vote_filters,
+            defaults={'value': value},
+        )
+        if created:
+            recipient = reply.author if reply else discussion.author
+            if recipient.pk != request.user.pk:
+                Notification.objects.create(
+                    recipient=recipient,
+                    actor=request.user,
+                    discussion=discussion,
+                    reply=reply,
+                    kind=Notification.Kind.VOTE,
+                )
+            message = 'Your vote has been recorded.'
+        elif vote.value == value:
+            vote.delete()
+            message = 'Your vote has been removed.'
+        else:
+            vote.value = value
+            vote.save(update_fields=('value', 'updated_at'))
+            message = 'Your vote has been changed.'
+    messages.success(request, message)
     return redirect(redirect_url)
 
 
