@@ -7,15 +7,26 @@
     <title>Something went wrong | Intelicommunity</title>
     <link rel="stylesheet" href="{% static 'dashboard/site.css' %}">
 </head>
-<body>
-    <main id="main-content" class="page-shell">
-        <section class="coming-soon-panel" aria-labelledby="error-title">
-            <p class="eyebrow">500 · SERVER ERROR</p>
-            <span class="coming-soon-mark" aria-hidden="true">!</span>
-            <h1 id="error-title">Something went wrong.</h1>
-            <p>We couldn't complete your request. Please try again later.</p>
-            <a class="button" href="/discussions/">Return to discussions</a>
+<body class="error-page">
+    <main id="main-content" class="error-shell">
+        <a class="error-brand" href="/discussions/" aria-label="Intelicommunity">
+            <span class="error-brand-mark" aria-hidden="true">i</span>
+            <span>inteli<span class="error-brand-accent">community</span></span>
+        </a>
+        <section class="error-card" aria-labelledby="error-title">
+            <div class="error-graphic error-graphic-server" aria-hidden="true">
+                <span class="error-code">500</span>
+                <span class="error-badge">!</span>
+            </div>
+            <p class="eyebrow">SERVER ERROR</p>
+            <h1 id="error-title">We hit an unexpected snag.</h1>
+            <p class="error-copy">Your request couldn't be completed right now. Please try again in a little while.</p>
+            <div class="error-actions">
+                <a class="button" href="/discussions/">Browse discussions</a>
+                <a class="button button-outline" href="/communities/">Explore communities</a>
+            </div>
         </section>
+        <p class="error-footer">Thanks for your patience while we get things back on track.</p>
     </main>
 </body>
 </html>

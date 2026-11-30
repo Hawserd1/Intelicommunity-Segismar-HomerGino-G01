@@ -16,13 +16,23 @@ class ErrorPageTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 404)
-        self.assertContains(response, '404 · PAGE NOT FOUND', status_code=404)
+        self.assertContains(response, 'PAGE NOT FOUND', status_code=404)
+        self.assertContains(
+            response,
+            'Looks like this page wandered off.',
+            status_code=404,
+        )
 
     def test_server_error_handler_renders_custom_500_page(self):
         response = server_error(RequestFactory().get('/server-error/'))
 
         self.assertEqual(response.status_code, 500)
-        self.assertContains(response, '500 · SERVER ERROR', status_code=500)
+        self.assertContains(response, 'SERVER ERROR', status_code=500)
+        self.assertContains(
+            response,
+            'We hit an unexpected snag.',
+            status_code=500,
+        )
 
 
 class RoleDashboardTests(TestCase):
