@@ -18,5 +18,19 @@ class CustomUser(AbstractUser):
     expertise = models.CharField(max_length=100, blank=True)
     bio = models.TextField(blank=True)
 
+    class Meta(AbstractUser.Meta):
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    role__in=(
+                        'STANDARD_USER',
+                        'MODERATOR',
+                        'ADMINISTRATOR',
+                    )
+                ),
+                name='customuser_role_valid',
+            ),
+        ]
+
     def __str__(self):
         return self.username
