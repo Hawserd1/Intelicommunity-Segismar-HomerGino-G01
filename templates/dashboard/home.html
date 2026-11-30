@@ -146,6 +146,14 @@
                                     <span><strong>{{ title }}</strong><small>{{ description }}</small></span>
                                     <span class="feature-arrow" aria-hidden="true">↗</span>
                                 </a>
+                            {% elif slug == 'notifications' %}
+                                <a class="feature-link" href="{% url 'dashboard:notifications' %}">
+                                    <span>
+                                        <strong>{{ title }}</strong>
+                                        <small>{{ description }} · {{ unread_notification_count }} unread</small>
+                                    </span>
+                                    <span class="feature-arrow" aria-hidden="true">↗</span>
+                                </a>
                             {% else %}
                                 <a class="feature-link" href="{% url 'dashboard:coming_soon' slug %}">
                                     <span><strong>{{ title }}</strong><small>{{ description }}</small></span>
