@@ -10,12 +10,6 @@ urlpatterns = [
     path('moderator/', views.moderator_dashboard, name='moderator'),
     path('administrator/', views.administrator_dashboard, name='administrator'),
     path('coming-soon/<slug:feature>/', views.coming_soon, name='coming_soon'),
-    path('notifications/', views.notifications, name='notifications'),
-    path(
-        'notifications/<int:pk>/read/',
-        views.mark_notification_read,
-        name='mark_notification_read',
-    ),
     path('administrator/users/', views.user_management, name='user_management'),
     path(
         'administrator/users/<int:pk>/role/',

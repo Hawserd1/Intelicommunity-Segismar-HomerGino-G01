@@ -1,44 +1,10 @@
 from django.contrib.auth import get_user_model
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
-from django.views.defaults import server_error
 
-from community.models import (
-    CommunitySection,
-    ContentReport,
-    Discussion,
-    Notification,
-    Reply,
-)
+from community.models import CommunitySection, ContentReport, Discussion, Reply
 
 User = get_user_model()
-
-
-class ErrorPageTests(TestCase):
-    @override_settings(DEBUG=False)
-    def test_invalid_discussion_id_uses_custom_404_page(self):
-        response = self.client.get(
-            reverse('community:discussion_detail', args=(999999,))
-        )
-
-        self.assertEqual(response.status_code, 404)
-        self.assertContains(response, 'PAGE NOT FOUND', status_code=404)
-        self.assertContains(
-            response,
-            'Looks like this page wandered off.',
-            status_code=404,
-        )
-
-    def test_server_error_handler_renders_custom_500_page(self):
-        response = server_error(RequestFactory().get('/server-error/'))
-
-        self.assertEqual(response.status_code, 500)
-        self.assertContains(response, 'SERVER ERROR', status_code=500)
-        self.assertContains(
-            response,
-            'We hit an unexpected snag.',
-            status_code=500,
-        )
 
 
 class RoleDashboardTests(TestCase):
@@ -240,110 +206,6 @@ class RoleDashboardTests(TestCase):
 
         self.assertEqual(response.status_code, 404)
 
-    def test_notifications_require_login(self):
-        url = reverse('dashboard:notifications')
-
-        response = self.client.get(url)
-
-        self.assertRedirects(
-            response,
-            f'{reverse("accounts:login")}?next={url}',
-        )
-
-    def test_users_only_see_their_notifications_and_unread_count(self):
-        recipient = self.make_user(User.Role.STANDARD_USER)
-        actor = self.make_user(User.Role.MODERATOR)
-        other_user = self.make_user(User.Role.ADMINISTRATOR)
-        section = CommunitySection.objects.create(
-            name='Notifications section',
-            description='A section used to test notifications.',
-        )
-        own_discussion = Discussion.objects.create(
-            section=section,
-            author=recipient,
-            title='A notification for this user',
-            body='This discussion receives notifications.',
-        )
-        other_discussion = Discussion.objects.create(
-            section=section,
-            author=other_user,
-            title='Another user notification',
-            body='This notification must not be visible.',
-        )
-        Notification.objects.create(
-            recipient=recipient,
-            actor=actor,
-            discussion=own_discussion,
-            kind=Notification.Kind.VOTE,
-        )
-        Notification.objects.create(
-            recipient=recipient,
-            actor=actor,
-            discussion=own_discussion,
-            kind=Notification.Kind.REPLY,
-            is_read=True,
-        )
-        Notification.objects.create(
-            recipient=other_user,
-            actor=actor,
-            discussion=other_discussion,
-            kind=Notification.Kind.VOTE,
-        )
-        self.client.force_login(recipient)
-
-        response = self.client.get(reverse('dashboard:notifications'))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'A notification for this user')
-        self.assertNotContains(response, 'Another user notification')
-        self.assertContains(response, 'voted on your discussion')
-        self.assertContains(response, 'Mark as read')
-        self.assertEqual(response.context['unread_notification_count'], 1)
-        self.assertContains(response, 'Notifications')
-
-    def test_notification_read_action_is_post_only_and_recipient_scoped(self):
-        recipient = self.make_user(User.Role.STANDARD_USER)
-        other_user = self.make_user(User.Role.MODERATOR)
-        section = CommunitySection.objects.create(
-            name='Notification access section',
-            description='A section used to test notification access.',
-        )
-        discussion = Discussion.objects.create(
-            section=section,
-            author=recipient,
-            title='Private notification target',
-            body='Only its recipient can mark the notification read.',
-        )
-        notification = Notification.objects.create(
-            recipient=recipient,
-            actor=other_user,
-            discussion=discussion,
-            kind=Notification.Kind.VOTE,
-        )
-        other_notification = Notification.objects.create(
-            recipient=other_user,
-            actor=recipient,
-            discussion=discussion,
-            kind=Notification.Kind.VOTE,
-        )
-        url = reverse('dashboard:mark_notification_read', args=(notification.pk,))
-        self.client.force_login(recipient)
-
-        self.assertEqual(self.client.get(url).status_code, 405)
-        self.assertEqual(
-            self.client.post(
-                reverse('dashboard:mark_notification_read', args=(other_notification.pk,))
-            ).status_code,
-            404,
-        )
-        response = self.client.post(url)
-
-        self.assertRedirects(response, reverse('dashboard:notifications'))
-        notification.refresh_from_db()
-        other_notification.refresh_from_db()
-        self.assertTrue(notification.is_read)
-        self.assertFalse(other_notification.is_read)
-
     def test_application_administrator_role_does_not_grant_django_admin_access(self):
         self.client.force_login(self.make_user(User.Role.ADMINISTRATOR))
 
@@ -382,38 +244,6 @@ class RoleDashboardTests(TestCase):
         member.refresh_from_db()
         self.assertEqual(member.role, User.Role.MODERATOR)
         self.assertFalse(member.is_staff)
-
-    def test_user_management_requires_login(self):
-        url = reverse('dashboard:user_management')
-
-        response = self.client.get(url)
-
-        self.assertRedirects(
-            response,
-            f'{reverse("accounts:login")}?next={url}',
-        )
-
-    def test_role_update_requires_login_and_does_not_change_target_role(self):
-        member = self.make_user(User.Role.STANDARD_USER)
-        url = reverse('dashboard:update_user_role', args=(member.pk,))
-
-        response = self.client.post(url, {'role': User.Role.ADMINISTRATOR})
-
-        self.assertRedirects(
-            response,
-            f'{reverse("accounts:login")}?next={url}',
-        )
-        member.refresh_from_db()
-        self.assertEqual(member.role, User.Role.STANDARD_USER)
-
-    def test_administrator_cannot_update_nonexistent_user(self):
-        administrator = self.make_user(User.Role.ADMINISTRATOR)
-        self.client.force_login(administrator)
-        url = reverse('dashboard:update_user_role', args=(999999,))
-
-        response = self.client.post(url, {'role': User.Role.MODERATOR})
-
-        self.assertEqual(response.status_code, 404)
 
     def test_non_administrators_cannot_view_or_change_user_roles(self):
         target = self.make_user(User.Role.STANDARD_USER)

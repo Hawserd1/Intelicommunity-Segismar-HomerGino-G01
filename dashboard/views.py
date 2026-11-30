@@ -10,13 +10,7 @@ from django.utils import timezone
 
 from .forms import UserRoleForm
 from accounts.models import CustomUser
-from community.models import (
-    CommunitySection,
-    ContentReport,
-    Discussion,
-    Notification,
-    Reply,
-)
+from community.models import CommunitySection, ContentReport, Discussion, Reply
 
 
 ROLE_DASHBOARDS = {
@@ -34,7 +28,7 @@ DASHBOARD_CONTENT = {
             ('communities', 'Explore communities', 'Find conversations in topics you care about.', 'Explore'),
             ('discussions', 'Browse discussions', 'Read questions and insights shared by the community.', 'Browse'),
             ('bookmarks', 'Your bookmarks', 'Useful discussions you save will be easy to find here.', 'Coming soon'),
-            ('notifications', 'Notifications', 'Keep up with replies and activity on your posts.', 'View inbox'),
+            ('notifications', 'Notifications', 'Keep up with replies and activity on your posts.', 'Coming soon'),
         ),
     },
     CustomUser.Role.MODERATOR: {
@@ -45,7 +39,6 @@ DASHBOARD_CONTENT = {
             ('reports', 'Reported content', 'Review community reports and decide what needs attention.', 'Review'),
             ('discussions', 'Community discussions', 'Browse conversations that may need moderator support.', 'Browse'),
             ('activity-reports', 'Activity overview', 'See moderation and community activity summaries.', 'View reports'),
-            ('notifications', 'Notifications', 'Keep up with replies and activity on your posts.', 'View inbox'),
         ),
     },
     CustomUser.Role.ADMINISTRATOR: {
@@ -56,13 +49,13 @@ DASHBOARD_CONTENT = {
             ('user-management', 'User management', 'Review accounts and assign application roles.', 'Manage roles'),
             ('activity-reports', 'Platform reports', 'Summaries for discussions, sections, and reports.', 'View reports'),
             ('platform-settings', 'Platform settings', 'A home for future community-wide settings.', 'Coming soon'),
-            ('notifications', 'Notifications', 'Keep up with replies and activity on your posts.', 'View inbox'),
         ),
     },
 }
 
 COMING_SOON_FEATURES = {
     'bookmarks': 'Saved Discussions',
+    'notifications': 'Notifications',
     'platform-settings': 'Platform Settings',
 }
 
@@ -93,10 +86,6 @@ def _render_dashboard(request, role):
     context = {
         **DASHBOARD_CONTENT[role],
         'role_label': request.user.get_role_display(),
-        'unread_notification_count': Notification.objects.filter(
-            recipient=request.user,
-            is_read=False,
-        ).count(),
         'followed_sections': request.user.followed_sections.annotate(
             discussion_count=Count('discussions', distinct=True)
         ),
@@ -163,40 +152,6 @@ def coming_soon(request, feature):
         {'feature_title': title},
         status=501,
     )
-
-
-@login_required
-def notifications(request):
-    user_notifications = (
-        Notification.objects.filter(recipient=request.user)
-        .select_related('actor', 'discussion', 'reply')
-    )
-    return render(
-        request,
-        'dashboard/notifications.html',
-        {
-            'notifications': user_notifications,
-            'unread_notification_count': user_notifications.filter(
-                is_read=False,
-            ).count(),
-        },
-    )
-
-
-@login_required
-def mark_notification_read(request, pk):
-    if request.method != 'POST':
-        return HttpResponseNotAllowed(['POST'])
-
-    notification = get_object_or_404(
-        Notification,
-        pk=pk,
-        recipient=request.user,
-    )
-    if not notification.is_read:
-        notification.is_read = True
-        notification.save(update_fields=('is_read',))
-    return redirect('dashboard:notifications')
 
 
 @login_required
