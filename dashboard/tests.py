@@ -273,6 +273,38 @@ class RoleDashboardTests(TestCase):
         self.assertEqual(member.role, User.Role.MODERATOR)
         self.assertFalse(member.is_staff)
 
+    def test_user_management_requires_login(self):
+        url = reverse('dashboard:user_management')
+
+        response = self.client.get(url)
+
+        self.assertRedirects(
+            response,
+            f'{reverse("accounts:login")}?next={url}',
+        )
+
+    def test_role_update_requires_login_and_does_not_change_target_role(self):
+        member = self.make_user(User.Role.STANDARD_USER)
+        url = reverse('dashboard:update_user_role', args=(member.pk,))
+
+        response = self.client.post(url, {'role': User.Role.ADMINISTRATOR})
+
+        self.assertRedirects(
+            response,
+            f'{reverse("accounts:login")}?next={url}',
+        )
+        member.refresh_from_db()
+        self.assertEqual(member.role, User.Role.STANDARD_USER)
+
+    def test_administrator_cannot_update_nonexistent_user(self):
+        administrator = self.make_user(User.Role.ADMINISTRATOR)
+        self.client.force_login(administrator)
+        url = reverse('dashboard:update_user_role', args=(999999,))
+
+        response = self.client.post(url, {'role': User.Role.MODERATOR})
+
+        self.assertEqual(response.status_code, 404)
+
     def test_non_administrators_cannot_view_or_change_user_roles(self):
         target = self.make_user(User.Role.STANDARD_USER)
         role_url = reverse('dashboard:update_user_role', args=(target.pk,))
