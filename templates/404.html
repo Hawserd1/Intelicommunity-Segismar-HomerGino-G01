@@ -1,0 +1,32 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Page not found | Intelicommunity</title>
+    <link rel="stylesheet" href="{% static 'dashboard/site.css' %}">
+</head>
+<body class="error-page">
+    <main id="main-content" class="error-shell">
+        <a class="error-brand" href="/discussions/" aria-label="Intelicommunity">
+            <span class="error-brand-mark" aria-hidden="true">i</span>
+            <span>inteli<span class="error-brand-accent">community</span></span>
+        </a>
+        <section class="error-card" aria-labelledby="error-title">
+            <div class="error-graphic" aria-hidden="true">
+                <span class="error-code">404</span>
+                <span class="error-badge">?</span>
+            </div>
+            <p class="eyebrow">PAGE NOT FOUND</p>
+            <h1 id="error-title">Looks like this page wandered off.</h1>
+            <p class="error-copy">The address may be incorrect, or the discussion may have moved. Let's get you back to the community.</p>
+            <div class="error-actions">
+                <a class="button" href="/discussions/">Browse discussions</a>
+                <a class="button button-outline" href="/communities/">Explore communities</a>
+            </div>
+        </section>
+        <p class="error-footer">Intelicommunity · Learn together, share what you know.</p>
+    </main>
+</body>
+</html>

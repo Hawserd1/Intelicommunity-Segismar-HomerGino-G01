@@ -1,10 +1,38 @@
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
+from django.views.defaults import server_error
 
 from community.models import CommunitySection, ContentReport, Discussion, Reply
 
 User = get_user_model()
+
+
+class ErrorPageTests(TestCase):
+    @override_settings(DEBUG=False)
+    def test_invalid_discussion_id_uses_custom_404_page(self):
+        response = self.client.get(
+            reverse('community:discussion_detail', args=(999999,))
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertContains(response, 'PAGE NOT FOUND', status_code=404)
+        self.assertContains(
+            response,
+            'Looks like this page wandered off.',
+            status_code=404,
+        )
+
+    def test_server_error_handler_renders_custom_500_page(self):
+        response = server_error(RequestFactory().get('/server-error/'))
+
+        self.assertEqual(response.status_code, 500)
+        self.assertContains(response, 'SERVER ERROR', status_code=500)
+        self.assertContains(
+            response,
+            'We hit an unexpected snag.',
+            status_code=500,
+        )
 
 
 class RoleDashboardTests(TestCase):
