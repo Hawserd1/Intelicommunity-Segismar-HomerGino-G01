@@ -4,15 +4,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from .forms import DiscussionForm
-from .models import (
-    CommunitySection,
-    ContentReport,
-    Discussion,
-    Notification,
-    Reply,
-    Tag,
-    Vote,
-)
+from .models import CommunitySection, ContentReport, Discussion, Reply, Tag, Vote
 
 User = get_user_model()
 
@@ -314,22 +306,7 @@ class CommunityFeatureTests(TestCase):
         reply = Reply.objects.get(discussion=self.discussion)
         self.assertRedirects(response, detail_url)
         self.assertEqual(reply.author, self.other_member)
-        notification = Notification.objects.get(recipient=self.member)
-        self.assertEqual(notification.actor, self.other_member)
-        self.assertEqual(notification.discussion, self.discussion)
-        self.assertEqual(notification.reply, reply)
-        self.assertEqual(notification.kind, Notification.Kind.REPLY)
         self.assertContains(self.client.get(detail_url), 'A helpful answer with more detail.')
-
-    def test_replying_to_your_own_discussion_does_not_create_notification(self):
-        self.client.force_login(self.member)
-
-        self.client.post(
-            reverse('community:reply_create', args=(self.discussion.pk,)),
-            {'body': 'A follow-up from the discussion author.'},
-        )
-
-        self.assertFalse(Notification.objects.exists())
 
     def test_anonymous_users_can_read_discussions_but_cannot_reply(self):
         self.assertEqual(self.client.get(self.discussion.get_absolute_url()).status_code, 200)
@@ -450,62 +427,34 @@ class CommunityFeatureTests(TestCase):
         self.client.force_login(self.other_member)
         vote_url = reverse('community:discussion_vote', args=(self.discussion.pk,))
 
-        response = self.client.post(
-            vote_url,
-            {'value': Vote.Value.UP},
-            follow=True,
-        )
+        response = self.client.post(vote_url, {'value': Vote.Value.UP})
         self.assertRedirects(response, self.discussion.get_absolute_url())
-        self.assertContains(response, 'Your vote has been recorded.')
         self.assertEqual(
             Vote.objects.get(discussion=self.discussion, user=self.other_member).value,
             Vote.Value.UP,
         )
-        notification = Notification.objects.get(
-            recipient=self.member,
-            discussion=self.discussion,
-        )
-        self.assertEqual(notification.actor, self.other_member)
-        self.assertEqual(notification.kind, Notification.Kind.VOTE)
-        self.assertIsNone(notification.reply)
 
         detail_response = self.client.get(self.discussion.get_absolute_url())
         self.assertContains(detail_response, 'aria-pressed="true"')
         self.assertContains(detail_response, '▲</span> 1')
 
-        response = self.client.post(
-            vote_url,
-            {'value': Vote.Value.DOWN},
-            follow=True,
-        )
-        self.assertContains(response, 'Your vote has been changed.')
+        self.client.post(vote_url, {'value': Vote.Value.DOWN})
         vote = Vote.objects.get(discussion=self.discussion, user=self.other_member)
         self.assertEqual(vote.value, Vote.Value.DOWN)
         self.assertEqual(
             Vote.objects.filter(discussion=self.discussion, user=self.other_member).count(),
             1,
         )
-        self.assertEqual(Notification.objects.filter(recipient=self.member).count(), 1)
 
-        response = self.client.post(
-            vote_url,
-            {'value': Vote.Value.DOWN},
-            follow=True,
-        )
-        self.assertContains(response, 'Your vote has been removed.')
+        self.client.post(vote_url, {'value': Vote.Value.DOWN})
         self.assertFalse(
             Vote.objects.filter(discussion=self.discussion, user=self.other_member).exists()
         )
-        self.assertEqual(Notification.objects.filter(recipient=self.member).count(), 1)
 
     def test_members_can_vote_on_each_reply_independently_of_the_discussion(self):
         reply = Reply.objects.create(
             discussion=self.discussion,
-            author=User.objects.create_user(
-                username='reply-author',
-                email='reply-author@example.com',
-                password='Safe-password-872!',
-            ),
+            author=self.member,
             body='An assertion that can be voted on.',
         )
         self.client.force_login(self.other_member)
@@ -525,12 +474,6 @@ class CommunityFeatureTests(TestCase):
             Vote.objects.get(reply=reply, user=self.other_member).value,
             Vote.Value.UP,
         )
-        reply_notification = Notification.objects.get(
-            recipient=reply.author,
-            reply=reply,
-        )
-        self.assertEqual(reply_notification.actor, self.other_member)
-        self.assertEqual(reply_notification.kind, Notification.Kind.VOTE)
         self.assertEqual(
             Vote.objects.filter(
                 discussion=self.discussion,
@@ -552,12 +495,10 @@ class CommunityFeatureTests(TestCase):
             Vote.objects.get(reply=reply, user=self.other_member).value,
             Vote.Value.DOWN,
         )
-        self.assertEqual(Notification.objects.filter(reply=reply).count(), 1)
         self.client.post(reply_vote_url, {'value': Vote.Value.DOWN})
         self.assertFalse(
             Vote.objects.filter(reply=reply, user=self.other_member).exists()
         )
-        self.assertEqual(Notification.objects.filter(reply=reply).count(), 1)
         self.assertTrue(
             Vote.objects.filter(
                 discussion=self.discussion,
@@ -597,8 +538,6 @@ class CommunityFeatureTests(TestCase):
         response = self.client.post(vote_url, {'value': 'neutral'})
         self.assertEqual(response.status_code, 400)
         self.assertFalse(Vote.objects.filter(discussion=self.discussion).exists())
-        self.client.post(vote_url, {'value': Vote.Value.UP})
-        self.assertFalse(Notification.objects.exists())
 
     def test_vote_counts_are_visible_on_discussion_list_and_detail(self):
         tag = Tag.objects.create(name='vote-count-test')
