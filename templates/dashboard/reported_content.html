@@ -49,7 +49,11 @@
                         <blockquote>{{ report.discussion.title }} — {{ report.discussion.body|truncatewords:36 }}</blockquote>
                     {% else %}
                         <p>Reply by <strong>{{ report.reply.author.username }}</strong> in <a href="{{ report.reply.discussion.get_absolute_url }}">{{ report.reply.discussion.title }}</a></p>
-                        <blockquote>{{ report.reply.body|truncatewords:36 }}</blockquote>
+                        {% if report.reply.is_deleted %}
+                            <blockquote>This reply text was removed by {{ report.reply.deleted_by.username|default:"its author or a moderator" }}{% if report.reply.deleted_at %} on {{ report.reply.deleted_at|date:"M j, Y, g:i a" }}{% endif %}.</blockquote>
+                        {% else %}
+                            <blockquote>{{ report.reply.body|truncatewords:36 }}</blockquote>
+                        {% endif %}
                     {% endif %}
                     {% if report.details %}
                         <p><strong>Reporter details:</strong> {{ report.details|linebreaksbr }}</p>
@@ -65,6 +69,12 @@
                             {% csrf_token %}
                             <button class="button button-danger button-small" type="submit" name="status" value="dismissed">Dismiss</button>
                         </form>
+                        {% if report.reply and not report.reply.is_deleted %}
+                            <form method="post" action="{% url 'dashboard:remove_reported_reply' report.pk %}" onsubmit="return confirm('Remove this reply? Its text will be redacted and the report marked reviewed.')">
+                                {% csrf_token %}
+                                <button class="button button-danger button-small" type="submit">Remove reply</button>
+                            </form>
+                        {% endif %}
                     </div>
                 {% else %}
                     <p class="report-review-note">Updated by {{ report.reviewed_by.username|default:"a moderator" }}{% if report.reviewed_at %} · {{ report.reviewed_at|date:"M j, Y, g:i a" }}{% endif %}</p>

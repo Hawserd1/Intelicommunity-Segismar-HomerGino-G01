@@ -131,6 +131,11 @@
                                     <span><strong>{{ title }}</strong><small>{{ description }}</small></span>
                                     <span class="feature-arrow" aria-hidden="true">↗</span>
                                 </a>
+                            {% elif slug == 'bookmarks' %}
+                                <a class="feature-link" href="{% url 'dashboard:bookmarks' %}">
+                                    <span><strong>{{ title }}</strong><small>{{ description }}</small></span>
+                                    <span class="feature-arrow" aria-hidden="true">↗</span>
+                                </a>
                             {% elif slug == 'user-management' %}
                                 <a class="feature-link" href="{% url 'dashboard:user_management' %}">
                                     <span><strong>{{ title }}</strong><small>{{ description }}</small></span>

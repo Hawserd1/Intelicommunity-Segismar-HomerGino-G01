@@ -7,6 +7,11 @@ User = get_user_model()
 
 
 class AccountFeatureTests(TestCase):
+    def test_site_root_redirects_to_login(self):
+        response = self.client.get('/')
+
+        self.assertRedirects(response, reverse('accounts:login'))
+
     def test_registration_creates_hashed_password_and_standard_role(self):
         response = self.client.post(
             reverse('accounts:register'),

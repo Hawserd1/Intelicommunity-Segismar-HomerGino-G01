@@ -4,6 +4,7 @@ from django.urls import reverse
 from django.views.defaults import server_error
 
 from community.models import (
+    Bookmark,
     CommunitySection,
     ContentReport,
     Discussion,
@@ -224,11 +225,11 @@ class RoleDashboardTests(TestCase):
     def test_coming_soon_pages_explain_feature_and_return_501(self):
         self.client.force_login(self.make_user(User.Role.STANDARD_USER))
         response = self.client.get(
-            reverse('dashboard:coming_soon', args=('bookmarks',))
+            reverse('dashboard:coming_soon', args=('platform-settings',))
         )
 
         self.assertEqual(response.status_code, 501)
-        self.assertContains(response, 'Saved Discussions', status_code=501)
+        self.assertContains(response, 'Platform Settings', status_code=501)
         self.assertContains(response, 'HTTP 501', status_code=501)
 
     def test_unknown_placeholder_feature_returns_404(self):
@@ -249,6 +250,45 @@ class RoleDashboardTests(TestCase):
             response,
             f'{reverse("accounts:login")}?next={url}',
         )
+
+    def test_bookmarks_page_requires_login(self):
+        url = reverse('dashboard:bookmarks')
+
+        response = self.client.get(url)
+
+        self.assertRedirects(
+            response,
+            f'{reverse("accounts:login")}?next={url}',
+        )
+
+    def test_bookmarks_page_lists_only_the_current_users_saved_discussions(self):
+        user = self.make_user(User.Role.STANDARD_USER)
+        other_user = self.make_user(User.Role.MODERATOR)
+        section = CommunitySection.objects.create(
+            name='Saved discussion section',
+            description='A section for bookmark page tests.',
+        )
+        saved = Discussion.objects.create(
+            section=section,
+            author=user,
+            title='A discussion saved by this user',
+            body='Saved for reference.',
+        )
+        not_saved = Discussion.objects.create(
+            section=section,
+            author=other_user,
+            title='A discussion saved by another user',
+            body='Private bookmark ownership.',
+        )
+        Bookmark.objects.create(user=user, discussion=saved)
+        Bookmark.objects.create(user=other_user, discussion=not_saved)
+        self.client.force_login(user)
+
+        response = self.client.get(reverse('dashboard:bookmarks'))
+
+        self.assertContains(response, saved.title)
+        self.assertNotContains(response, not_saved.title)
+        self.assertContains(response, 'Remove bookmark')
 
     def test_users_only_see_their_notifications_and_unread_count(self):
         recipient = self.make_user(User.Role.STANDARD_USER)
@@ -510,6 +550,64 @@ class RoleDashboardTests(TestCase):
             self.client.get(reverse('dashboard:reported_content')).status_code,
             403,
         )
+
+    def test_moderators_can_remove_reported_replies_and_preserve_report_history(self):
+        moderator = self.make_user(User.Role.MODERATOR)
+        author = self.make_user(User.Role.STANDARD_USER)
+        section = CommunitySection.objects.create(
+            name='Sensitive reply review section',
+            description='A section used to test moderator reply removal.',
+        )
+        discussion = Discussion.objects.create(
+            section=section,
+            author=author,
+            title='A discussion with a sensitive reply',
+            body='Discussion content.',
+        )
+        reply = Reply.objects.create(
+            discussion=discussion,
+            author=author,
+            body='Sensitive reply content that should be redacted.',
+        )
+        report = ContentReport.objects.create(
+            reported_by=moderator,
+            reply=reply,
+            reason=ContentReport.Reason.HARASSMENT,
+            details='This reply contains sensitive content.',
+        )
+        remove_url = reverse(
+            'dashboard:remove_reported_reply',
+            args=(report.pk,),
+        )
+        self.client.force_login(moderator)
+
+        response = self.client.get(reverse('dashboard:reported_content'))
+        self.assertContains(response, reply.body)
+        self.assertContains(response, remove_url)
+        self.assertEqual(self.client.get(remove_url).status_code, 405)
+
+        self.client.force_login(author)
+        self.assertEqual(
+            self.client.post(remove_url).status_code,
+            403,
+        )
+
+        self.client.force_login(moderator)
+        response = self.client.post(remove_url)
+        self.assertRedirects(response, reverse('dashboard:reported_content'))
+        reply.refresh_from_db()
+        report.refresh_from_db()
+        self.assertTrue(reply.is_deleted)
+        self.assertEqual(reply.body, '')
+        self.assertEqual(reply.deleted_by, moderator)
+        self.assertEqual(report.status, ContentReport.Status.REVIEWED)
+        self.assertEqual(report.reviewed_by, moderator)
+        self.assertIsNotNone(report.reviewed_at)
+        self.assertTrue(ContentReport.objects.filter(pk=report.pk).exists())
+
+        response = self.client.get(discussion.get_absolute_url())
+        self.assertContains(response, 'This reply was removed')
+        self.assertNotContains(response, 'Sensitive reply content that should be redacted.')
 
     def test_activity_report_summarizes_reported_users_and_section_discussions(self):
         moderator = self.make_user(User.Role.MODERATOR)

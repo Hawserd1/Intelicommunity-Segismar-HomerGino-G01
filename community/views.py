@@ -3,10 +3,19 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import CharField, Count, OuterRef, Prefetch, Q, Subquery, Value
+from django.db.models import (
+    CharField,
+    Count,
+    OuterRef,
+    Prefetch,
+    Q,
+    Subquery,
+    Value,
+)
 from django.http import HttpResponseBadRequest, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.urls import reverse, reverse_lazy
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 
@@ -14,6 +23,7 @@ from accounts.models import CustomUser
 
 from .forms import ContentReportForm, DiscussionForm, ReplyForm
 from .models import (
+    Bookmark,
     CommunitySection,
     ContentReport,
     Discussion,
@@ -108,7 +118,13 @@ def _filter_discussions(request, queryset):
         queryset = queryset.filter(tags__pk=int(tag_id))
 
     sort = sort if sort in DISCUSSION_SORTS else 'newest'
-    queryset = queryset.annotate(reply_count=Count('replies', distinct=True))
+    queryset = queryset.annotate(
+        reply_count=Count(
+            'replies',
+            filter=Q(replies__is_deleted=False),
+            distinct=True,
+        )
+    )
     queryset = _annotate_discussion_votes(request, queryset)
     return (
         queryset
@@ -185,6 +201,32 @@ def toggle_follow(request, section_slug):
         section.followers.add(request.user)
         messages.success(request, f'You are now following {section.name}.')
     return redirect(section)
+
+
+@login_required
+def toggle_bookmark(request, pk):
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+
+    discussion = get_object_or_404(Discussion, pk=pk)
+    bookmark, created = Bookmark.objects.get_or_create(
+        user=request.user,
+        discussion=discussion,
+    )
+    if created:
+        messages.success(request, 'Discussion saved to your bookmarks.')
+    else:
+        bookmark.delete()
+        messages.success(request, 'Discussion removed from your bookmarks.')
+
+    next_url = request.POST.get('next', '')
+    if next_url and url_has_allowed_host_and_scheme(
+        next_url,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return redirect(next_url)
+    return redirect(discussion)
 
 
 class DiscussionListView(ListView):
@@ -287,6 +329,16 @@ class DiscussionDetailView(DetailView):
         context['can_manage'] = _can_manage_discussion(
             self.request.user, self.object
         )
+        context['is_bookmarked'] = (
+            self.request.user.is_authenticated
+            and Bookmark.objects.filter(
+                user=self.request.user,
+                discussion=self.object,
+            ).exists()
+        )
+        context['visible_reply_count'] = self.object.replies.filter(
+            is_deleted=False
+        ).count()
         return context
 
 
@@ -337,6 +389,13 @@ def add_reply(request, pk):
             'discussion': discussion,
             'reply_form': form,
             'can_manage': _can_manage_discussion(request.user, discussion),
+            'is_bookmarked': Bookmark.objects.filter(
+                user=request.user,
+                discussion=discussion,
+            ).exists(),
+            'visible_reply_count': discussion.replies.filter(
+                is_deleted=False
+            ).count(),
         },
         status=400,
     )
@@ -348,7 +407,10 @@ class ReplyUpdateView(LoginRequiredMixin, UpdateView):
     template_name = 'community/reply_form.html'
 
     def get_queryset(self):
-        return Reply.objects.select_related('discussion', 'author')
+        return Reply.objects.filter(is_deleted=False).select_related(
+            'discussion',
+            'author',
+        )
 
     def get_object(self, queryset=None):
         reply = super().get_object(queryset)
@@ -362,6 +424,33 @@ class ReplyUpdateView(LoginRequiredMixin, UpdateView):
 
     def get_success_url(self):
         return f'{self.object.discussion.get_absolute_url()}#reply-{self.object.pk}'
+
+
+@login_required
+def delete_reply(request, pk):
+    if request.method not in ('GET', 'POST'):
+        return HttpResponseNotAllowed(['GET', 'POST'])
+
+    reply = get_object_or_404(
+        Reply.objects.filter(is_deleted=False).select_related(
+            'discussion',
+            'author',
+        ),
+        pk=pk,
+    )
+    if reply.author_id != request.user.pk:
+        raise PermissionDenied
+
+    if request.method == 'GET':
+        return render(
+            request,
+            'community/reply_confirm_delete.html',
+            {'reply': reply},
+        )
+
+    reply.redact(request.user)
+    messages.success(request, 'Your reply was deleted.')
+    return redirect(f'{reply.discussion.get_absolute_url()}#reply-{reply.pk}')
 
 
 def _create_content_report(request, *, discussion=None, reply=None):
@@ -427,7 +516,7 @@ def report_reply(request, pk):
     if request.method not in ('GET', 'POST'):
         return HttpResponseNotAllowed(['GET', 'POST'])
     reply = get_object_or_404(
-        Reply.objects.select_related(
+        Reply.objects.filter(is_deleted=False).select_related(
             'author',
             'discussion__author',
             'discussion__section',
@@ -452,7 +541,10 @@ def _toggle_vote(request, *, discussion_pk=None, reply_pk=None):
         redirect_url = discussion.get_absolute_url()
     else:
         reply = get_object_or_404(
-            Reply.objects.select_related('discussion', 'author'),
+            Reply.objects.filter(is_deleted=False).select_related(
+                'discussion',
+                'author',
+            ),
             pk=reply_pk,
         )
         discussion = reply.discussion
