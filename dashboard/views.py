@@ -3,7 +3,8 @@ from functools import wraps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count
+from django.db import transaction
+from django.db.models import Count, Q
 from django.http import HttpResponseBadRequest, HttpResponseNotAllowed, HttpResponseNotFound
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -11,6 +12,7 @@ from django.utils import timezone
 from .forms import UserRoleForm
 from accounts.models import CustomUser
 from community.models import (
+    Bookmark,
     CommunitySection,
     ContentReport,
     Discussion,
@@ -33,7 +35,7 @@ DASHBOARD_CONTENT = {
         'cards': (
             ('communities', 'Explore communities', 'Find conversations in topics you care about.', 'Explore'),
             ('discussions', 'Browse discussions', 'Read questions and insights shared by the community.', 'Browse'),
-            ('bookmarks', 'Your bookmarks', 'Useful discussions you save will be easy to find here.', 'Coming soon'),
+            ('bookmarks', 'Your bookmarks', 'Useful discussions you save will be easy to find here.', 'View saved'),
             ('notifications', 'Notifications', 'Keep up with replies and activity on your posts.', 'View inbox'),
         ),
     },
@@ -44,6 +46,7 @@ DASHBOARD_CONTENT = {
         'cards': (
             ('reports', 'Reported content', 'Review community reports and decide what needs attention.', 'Review'),
             ('discussions', 'Community discussions', 'Browse conversations that may need moderator support.', 'Browse'),
+            ('bookmarks', 'Your bookmarks', 'Open discussions you have saved for later.', 'View saved'),
             ('activity-reports', 'Activity overview', 'See moderation and community activity summaries.', 'View reports'),
             ('notifications', 'Notifications', 'Keep up with replies and activity on your posts.', 'View inbox'),
         ),
@@ -55,6 +58,7 @@ DASHBOARD_CONTENT = {
         'cards': (
             ('user-management', 'User management', 'Review accounts and assign application roles.', 'Manage roles'),
             ('activity-reports', 'Platform reports', 'Summaries for discussions, sections, and reports.', 'View reports'),
+            ('bookmarks', 'Your bookmarks', 'Open discussions you have saved for later.', 'View saved'),
             ('platform-settings', 'Platform settings', 'A home for future community-wide settings.', 'Coming soon'),
             ('notifications', 'Notifications', 'Keep up with replies and activity on your posts.', 'View inbox'),
         ),
@@ -62,7 +66,6 @@ DASHBOARD_CONTENT = {
 }
 
 COMING_SOON_FEATURES = {
-    'bookmarks': 'Saved Discussions',
     'platform-settings': 'Platform Settings',
 }
 
@@ -103,7 +106,13 @@ def _render_dashboard(request, role):
         'followed_discussions': (
             Discussion.objects.filter(section__followers=request.user)
             .select_related('section', 'author')
-            .annotate(reply_count=Count('replies', distinct=True))[:5]
+            .annotate(
+                reply_count=Count(
+                    'replies',
+                    filter=Q(replies__is_deleted=False),
+                    distinct=True,
+                )
+            )[:5]
         ),
     }
     if role == CustomUser.Role.MODERATOR:
@@ -162,6 +171,26 @@ def coming_soon(request, feature):
         'dashboard/coming_soon.html',
         {'feature_title': title},
         status=501,
+    )
+
+
+@login_required
+def bookmarks(request):
+    saved_discussions = (
+        Bookmark.objects.filter(user=request.user)
+        .select_related('discussion__author', 'discussion__section')
+        .annotate(
+            discussion_reply_count=Count(
+                'discussion__replies',
+                filter=Q(discussion__replies__is_deleted=False),
+                distinct=True,
+            )
+        )
+    )
+    return render(
+        request,
+        'dashboard/bookmarks.html',
+        {'bookmarks': saved_discussions},
     )
 
 
@@ -310,6 +339,33 @@ def review_report(request, pk):
     report.reviewed_at = timezone.now()
     report.save(update_fields=('status', 'reviewed_by', 'reviewed_at'))
     messages.success(request, 'The report status was updated.')
+    return redirect('dashboard:reported_content')
+
+
+@login_required
+def remove_reported_reply(request, pk):
+    if not _can_view_moderation_reports(request.user):
+        raise PermissionDenied
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+
+    report = get_object_or_404(
+        ContentReport.objects.select_related('reply'),
+        pk=pk,
+        status=ContentReport.Status.PENDING,
+        reply__isnull=False,
+        reply__is_deleted=False,
+    )
+    with transaction.atomic():
+        report.reply.redact(request.user)
+        report.status = ContentReport.Status.REVIEWED
+        report.reviewed_by = request.user
+        report.reviewed_at = timezone.now()
+        report.save(update_fields=('status', 'reviewed_by', 'reviewed_at'))
+    messages.success(
+        request,
+        'The reply was removed and the report was marked as reviewed.',
+    )
     return redirect('dashboard:reported_content')
 
 

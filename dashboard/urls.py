@@ -10,6 +10,7 @@ urlpatterns = [
     path('moderator/', views.moderator_dashboard, name='moderator'),
     path('administrator/', views.administrator_dashboard, name='administrator'),
     path('coming-soon/<slug:feature>/', views.coming_soon, name='coming_soon'),
+    path('bookmarks/', views.bookmarks, name='bookmarks'),
     path('notifications/', views.notifications, name='notifications'),
     path(
         'notifications/<int:pk>/read/',
@@ -24,5 +25,10 @@ urlpatterns = [
     ),
     path('moderator/reports/', views.reported_content, name='reported_content'),
     path('moderator/reports/<int:pk>/review/', views.review_report, name='review_report'),
+    path(
+        'moderator/reports/<int:pk>/remove-reply/',
+        views.remove_reported_reply,
+        name='remove_reported_reply',
+    ),
     path('moderator/activity-reports/', views.activity_reports, name='activity_reports'),
 ]

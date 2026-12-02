@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block title %}Delete reply | Intelicommunity{% endblock %}
+
+{% block content %}
+    <section class="form-panel">
+        <p class="eyebrow">DISCUSSION REPLY</p>
+        <h1>Delete your reply?</h1>
+        <p class="form-intro">Your reply text will be removed from the discussion. Any reports about it will be retained for moderation history. This cannot be undone.</p>
+        <blockquote class="reply-delete-preview">{{ reply.body|linebreaks }}</blockquote>
+        <form method="post">
+            {% csrf_token %}
+            <div class="button-row button-row-left">
+                <button class="button button-danger" type="submit">Delete reply</button>
+                <a class="button button-outline" href="{{ reply.discussion.get_absolute_url }}#reply-{{ reply.pk }}">Cancel</a>
+            </div>
+        </form>
+    </section>
+{% endblock %}

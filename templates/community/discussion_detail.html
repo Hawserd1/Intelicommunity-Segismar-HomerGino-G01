@@ -22,6 +22,7 @@
             {% endif %}
         </div>
         <div class="discussion-body">{{ discussion.body|linebreaks }}</div>
+        {% include "community/_bookmark_control.html" with is_bookmarked=is_bookmarked %}
         {% include "community/_vote_controls.html" %}
         {% if discussion.tags.exists %}
             <ul class="tag-list" aria-label="Discussion tags">
@@ -35,21 +36,28 @@
     <section class="panel replies-panel">
         <div class="panel-heading">
             <h2>Replies</h2>
-            <span>{{ discussion.replies.count }}</span>
+            <span>{{ visible_reply_count }}</span>
         </div>
         {% for reply in discussion.replies.all %}
             <article class="reply-row" id="reply-{{ reply.pk }}">
                 <div class="reply-avatar" aria-hidden="true">{{ reply.author.username|first|upper }}</div>
                 <div class="reply-copy">
                     <p class="reply-byline"><strong>{{ reply.author.username }}</strong> replied {{ reply.created_at|date:"M j, Y, g:i a" }}</p>
-                    <div>{{ reply.body|linebreaks }}</div>
-                    {% include "community/_reply_vote_controls.html" %}
+                    {% if reply.is_deleted %}
+                        <p class="reply-removed">This reply was removed by its author or a moderator.</p>
+                    {% else %}
+                        <div>{{ reply.body|linebreaks }}</div>
+                        {% include "community/_reply_vote_controls.html" %}
+                    {% endif %}
                 </div>
                 <div class="reply-actions">
-                    {% if user == reply.author %}
-                        <a class="report-link" href="{% url 'community:reply_update' reply.pk %}">Edit</a>
-                    {% elif user.is_authenticated %}
-                        <a class="report-link" href="{% url 'community:reply_report' reply.pk %}">Report</a>
+                    {% if not reply.is_deleted %}
+                        {% if user == reply.author %}
+                            <a class="report-link" href="{% url 'community:reply_update' reply.pk %}">Edit</a>
+                            <a class="report-link" href="{% url 'community:reply_delete' reply.pk %}">Delete</a>
+                        {% elif user.is_authenticated %}
+                            <a class="report-link" href="{% url 'community:reply_report' reply.pk %}">Report</a>
+                        {% endif %}
                     {% endif %}
                 </div>
             </article>

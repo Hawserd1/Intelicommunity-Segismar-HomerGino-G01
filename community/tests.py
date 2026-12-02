@@ -5,6 +5,7 @@ from django.urls import reverse
 
 from .forms import DiscussionForm
 from .models import (
+    Bookmark,
     CommunitySection,
     ContentReport,
     Discussion,
@@ -341,6 +342,63 @@ class CommunityFeatureTests(TestCase):
             f'{reverse("accounts:login")}?next={reply_url}',
         )
 
+    def test_members_can_save_and_remove_discussion_bookmarks(self):
+        bookmark_url = reverse(
+            'community:bookmark_toggle',
+            args=(self.discussion.pk,),
+        )
+        response = self.client.get(bookmark_url)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse('accounts:login'), response['Location'])
+        self.assertFalse(Bookmark.objects.exists())
+
+        self.client.force_login(self.other_member)
+        response = self.client.get(self.discussion.get_absolute_url())
+        self.assertContains(response, 'Save discussion')
+        self.assertContains(
+            response,
+            reverse('community:bookmark_toggle', args=(self.discussion.pk,)),
+        )
+
+        response = self.client.post(bookmark_url)
+        self.assertRedirects(response, self.discussion.get_absolute_url())
+        self.assertTrue(
+            Bookmark.objects.filter(
+                user=self.other_member,
+                discussion=self.discussion,
+            ).exists()
+        )
+
+        response = self.client.get(self.discussion.get_absolute_url())
+        self.assertContains(response, 'Remove bookmark')
+
+        response = self.client.post(bookmark_url)
+        self.assertRedirects(response, self.discussion.get_absolute_url())
+        self.assertFalse(
+            Bookmark.objects.filter(
+                user=self.other_member,
+                discussion=self.discussion,
+            ).exists()
+        )
+
+    def test_bookmark_toggle_requires_post_and_rejects_external_return_url(self):
+        self.client.force_login(self.other_member)
+        bookmark_url = reverse(
+            'community:bookmark_toggle',
+            args=(self.discussion.pk,),
+        )
+
+        self.assertEqual(self.client.get(bookmark_url).status_code, 405)
+        response = self.client.post(bookmark_url, {'next': 'https://example.com/'})
+
+        self.assertRedirects(response, self.discussion.get_absolute_url())
+        self.assertTrue(
+            Bookmark.objects.filter(
+                user=self.other_member,
+                discussion=self.discussion,
+            ).exists()
+        )
+
     def test_reply_author_can_edit_their_reply_but_other_users_cannot(self):
         reply = Reply.objects.create(
             discussion=self.discussion,
@@ -371,6 +429,85 @@ class CommunityFeatureTests(TestCase):
         )
         reply.refresh_from_db()
         self.assertEqual(reply.body, 'Corrected and clarified reply.')
+
+    def test_reply_author_can_redact_their_reply_and_preserve_reports(self):
+        reply = Reply.objects.create(
+            discussion=self.discussion,
+            author=self.other_member,
+            body='Sensitive text that should be removed.',
+        )
+        report = ContentReport.objects.create(
+            reported_by=self.member,
+            reply=reply,
+            reason=ContentReport.Reason.OTHER,
+        )
+        vote = Vote.objects.create(
+            reply=reply,
+            user=self.member,
+            value=Vote.Value.UP,
+        )
+        notification = Notification.objects.create(
+            recipient=self.member,
+            actor=self.other_member,
+            discussion=self.discussion,
+            reply=reply,
+            kind=Notification.Kind.REPLY,
+        )
+        delete_url = reverse('community:reply_delete', args=(reply.pk,))
+
+        response = self.client.get(delete_url)
+        self.assertRedirects(
+            response,
+            f'{reverse("accounts:login")}?next={delete_url}',
+        )
+
+        self.client.force_login(self.member)
+        self.assertEqual(self.client.get(delete_url).status_code, 403)
+
+        self.client.force_login(self.other_member)
+        response = self.client.get(delete_url)
+        self.assertContains(response, 'Any reports about it will be retained')
+        response = self.client.post(delete_url)
+        self.assertRedirects(
+            response,
+            f'{self.discussion.get_absolute_url()}#reply-{reply.pk}',
+        )
+
+        reply.refresh_from_db()
+        report.refresh_from_db()
+        self.assertTrue(reply.is_deleted)
+        self.assertEqual(reply.body, '')
+        self.assertEqual(reply.deleted_by, self.other_member)
+        self.assertEqual(report.status, ContentReport.Status.PENDING)
+        self.assertTrue(ContentReport.objects.filter(pk=report.pk).exists())
+        self.assertFalse(Vote.objects.filter(pk=vote.pk).exists())
+        self.assertFalse(Notification.objects.filter(pk=notification.pk).exists())
+        self.assertEqual(self.client.get(delete_url).status_code, 404)
+
+        detail_response = self.client.get(self.discussion.get_absolute_url())
+        self.assertContains(detail_response, 'This reply was removed')
+        self.assertNotContains(detail_response, 'Sensitive text that should be removed.')
+        self.assertNotContains(detail_response, 'Edit</a>')
+
+    def test_deleted_replies_cannot_be_voted_on_or_reported(self):
+        reply = Reply.objects.create(
+            discussion=self.discussion,
+            author=self.member,
+            body='A reply that will be redacted.',
+        )
+        reply.redact(self.member)
+        self.client.force_login(self.other_member)
+
+        vote_response = self.client.post(
+            reverse('community:reply_vote', args=(reply.pk,)),
+            {'value': Vote.Value.UP},
+        )
+        report_response = self.client.get(
+            reverse('community:reply_report', args=(reply.pk,))
+        )
+
+        self.assertEqual(vote_response.status_code, 404)
+        self.assertEqual(report_response.status_code, 404)
 
     def test_members_can_report_discussions_and_replies_only_once(self):
         reply = Reply.objects.create(
