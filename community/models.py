@@ -1,6 +1,7 @@
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.text import slugify
 
 
@@ -67,6 +68,32 @@ class Discussion(models.Model):
         return self.title
 
 
+class Bookmark(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='discussion_bookmarks',
+    )
+    discussion = models.ForeignKey(
+        Discussion,
+        on_delete=models.CASCADE,
+        related_name='bookmarks',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-created_at', '-pk')
+        constraints = [
+            models.UniqueConstraint(
+                fields=('user', 'discussion'),
+                name='unique_user_discussion_bookmark',
+            ),
+        ]
+
+    def __str__(self):
+        return f'Bookmark by {self.user} on {self.discussion}'
+
+
 class Reply(models.Model):
     discussion = models.ForeignKey(
         Discussion,
@@ -79,6 +106,15 @@ class Reply(models.Model):
         related_name='discussion_replies',
     )
     body = models.TextField()
+    is_deleted = models.BooleanField(default=False)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='removed_replies',
+        null=True,
+        blank=True,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -86,6 +122,20 @@ class Reply(models.Model):
 
     def __str__(self):
         return f'Reply by {self.author} on {self.discussion}'
+
+    @transaction.atomic
+    def redact(self, user):
+        if self.is_deleted:
+            return False
+
+        self.body = ''
+        self.is_deleted = True
+        self.deleted_at = timezone.now()
+        self.deleted_by = user
+        self.save(update_fields=('body', 'is_deleted', 'deleted_at', 'deleted_by'))
+        self.votes.all().delete()
+        self.notifications.all().delete()
+        return True
 
 
 class Vote(models.Model):

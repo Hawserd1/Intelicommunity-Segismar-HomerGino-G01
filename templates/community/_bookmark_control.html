@@ -1,0 +1,13 @@
+<div class="bookmark-control">
+    {% if user.is_authenticated %}
+        <form method="post" action="{% url 'community:bookmark_toggle' discussion.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="button button-outline button-small" type="submit">
+                {% if is_bookmarked %}Remove bookmark{% else %}Save discussion{% endif %}
+            </button>
+        </form>
+    {% else %}
+        <a class="button button-outline button-small" href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}">Log in to save</a>
+    {% endif %}
+</div>

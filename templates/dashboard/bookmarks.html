@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}Saved discussions | Intelicommunity{% endblock %}
+
+{% block content %}
+    <div class="content-heading">
+        <div>
+            <p class="eyebrow">YOUR LIBRARY</p>
+            <h1>Saved discussions</h1>
+            <p>Discussions you bookmarked to revisit later.</p>
+        </div>
+        <a class="button button-outline" href="{% url 'community:discussion_list' %}">Browse discussions</a>
+    </div>
+
+    <section class="panel">
+        <div class="panel-heading">
+            <h2>Your bookmarks</h2>
+            <span>{{ bookmarks|length }} saved</span>
+        </div>
+        {% if bookmarks %}
+            <ul class="discussion-list">
+                {% for bookmark in bookmarks %}
+                    <li class="discussion-row">
+                        <span class="discussion-marker" aria-hidden="true">●</span>
+                        <div class="discussion-copy">
+                            <a class="discussion-title" href="{{ bookmark.discussion.get_absolute_url }}">{{ bookmark.discussion.title }}</a>
+                            <p>{{ bookmark.discussion.body|truncatewords:32 }}</p>
+                            <small>
+                                in <a href="{{ bookmark.discussion.section.get_absolute_url }}">{{ bookmark.discussion.section.name }}</a>
+                                · {{ bookmark.discussion.author.username }}
+                                · Saved {{ bookmark.created_at|date:"M j, Y" }}
+                            </small>
+                        </div>
+                        <div class="discussion-row-stats">
+                            <span class="reply-count">{{ bookmark.discussion_reply_count }} repl{{ bookmark.discussion_reply_count|pluralize:"y,ies" }}</span>
+                            {% include "community/_bookmark_control.html" with discussion=bookmark.discussion is_bookmarked=True %}
+                        </div>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <div class="empty-state">
+                <span class="empty-icon" aria-hidden="true">i</span>
+                <h2>No saved discussions yet.</h2>
+                <p>Open a discussion and choose “Save discussion” to keep it here.</p>
+                <a class="button" href="{% url 'community:discussion_list' %}">Browse discussions</a>
+            </div>
+        {% endif %}
+    </section>
+{% endblock %}

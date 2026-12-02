@@ -1061,6 +1061,14 @@ p {
     margin: 0;
 }
 
+.bookmark-control form {
+    margin: 0;
+}
+
+.bookmark-control .button {
+    white-space: nowrap;
+}
+
 .vote-button,
 .vote-total {
     display: inline-flex;
@@ -1200,6 +1208,18 @@ p {
     flex-shrink: 0;
     gap: 10px;
     padding-top: 3px;
+}
+
+.reply-removed {
+    color: var(--muted);
+    font-style: italic;
+}
+
+.reply-delete-preview {
+    margin: 20px 0;
+    padding: 14px;
+    border-left: 3px solid var(--line);
+    background: var(--canvas);
 }
 
 .discussion-body {
