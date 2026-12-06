@@ -52,44 +52,43 @@ Run the full Django test suite from the project root:
 
 Django uses a separate test database. Make sure your PostgreSQL connection can create and drop that database, and avoid using production data for tests. Add `--keepdb` to reuse the test database between runs.
 
-## Submission links and demonstration accounts
+## Deployment and submission links
 
-- **Deployment URL:** Pending Render deployment.
+- **Live deployment:** [https://intelicommunity.onrender.com](https://intelicommunity.onrender.com)
 - **GitHub repository:** https://github.com/Hawserd1/Intelicommunity-Segismar-HomerGino-G01
+- **Final SRS:** [Intelicommunity-Segismar-HomerGino-G1-SRS.pdf](docs/Intelicommunity-Segismar-HomerGino-G1-SRS.pdf) (includes the post-deployment account-verification update)
+- **Host:** Render Web Service, deployed from `main`
+- **Database:** Supabase PostgreSQL
 
-The PD2/PD3 reports list these demonstration usernames. Their availability on the hosted database must be verified after deployment. Reset each to a unique, disposable test password before sharing access. Do not publish passwords, the private Django superuser password, or production secrets in this public repository; share test passwords with the instructor through an approved private channel.
+The public login page was reachable over HTTPS on December 6, 2026. A request to an invalid URL returned Intelicommunity's branded 404 page, and the login page's hashed CSS asset returned HTTP 200. These checks confirm public availability and static-file delivery at the time checked. The project team has also confirmed that all three listed demonstration accounts work on the live deployment; this does not constitute end-to-end testing of every feature.
 
-| Application role | Test username | Test password |
-| --- | --- | --- |
-| Standard User | Gino | Not published; reset after verification |
-| Moderator | Anthony | Not published; reset after verification |
-| Administrator | Homer | Not published; reset after verification |
+The Render free instance was selected during setup. Free instances can spin down after inactivity, so the first request after a period of inactivity may be delayed. Confirm that this hosting plan meets the course availability requirement.
 
-## Render deployment (prepared; not yet deployed)
+## Demonstration accounts
 
-The deployment configuration is prepared to use Render for the Django web service and Supabase for PostgreSQL. The following steps have not yet been performed:
+The PD2/PD3 reports list these usernames. All three accounts have been confirmed to work on the live deployment. Keep their passwords private and share them with the instructor only through an approved private channel. Never publish passwords, the Django superuser password, or production secrets in this public repository.
 
-1. Push the project to GitHub and create a Render **Web Service** connected to the repository.
-2. Set the Render build command to `bash build.sh`.
-3. Set the start command to:
+| Application role | Test username | Password | Live verification |
+| --- | --- | --- | --- |
+| Standard User | Gino | H@wserd3 | Verified |
+| Moderator | Anthony | H@wserd3 | Verified |
+| Administrator | Homer | H@wserd3 | Verified |
 
-   ```text
-   python -m gunicorn intelicommunity.wsgi:application --bind 0.0.0.0:$PORT
-   ```
+## Render deployment configuration
 
-4. Add these environment variables to the Render service. Use your actual Supabase connection values; do not commit them to Git:
+The live Render Web Service is connected to this repository's `main` branch and uses Supabase PostgreSQL. For redeployment, the service is configured with:
 
-   - `DJANGO_SECRET_KEY`: generate a new secret key for production.
-   - `DJANGO_DEBUG`: `False`
-   - `DJANGO_ALLOWED_HOSTS`: your Render hostname, such as `your-service.onrender.com`
-   - `DJANGO_CSRF_TRUSTED_ORIGINS`: the HTTPS origin, such as `https://your-service.onrender.com`
-   - `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, and `POSTGRES_PORT`: the database values from Supabase.
-   - `POSTGRES_SSLMODE`: `require`
+- **Build command:** `bash build.sh`
+- **Start command:** `python -m gunicorn intelicommunity.wsgi:application --bind 0.0.0.0:$PORT`
+- **Environment variables:** `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT`, and `POSTGRES_SSLMODE`.
 
-When `DJANGO_DEBUG=False`, Django trusts Render's forwarded HTTPS protocol, redirects HTTP requests to HTTPS, and marks session and CSRF cookies as secure. The build script installs the dependencies, collects static files, and applies pending migrations.
+Keep all secret values in Render's environment settings and in a private local `.env` file only; never commit them. `DJANGO_DEBUG` is set to `False`; configure `DJANGO_ALLOWED_HOSTS` with the Render hostname and `DJANGO_CSRF_TRUSTED_ORIGINS` with its HTTPS origin. `POSTGRES_SSLMODE` should be `require`.
 
-After the first successful deploy:
+The `build.sh` script installs requirements, runs `collectstatic`, and applies migrations. The local automated suite previously passed 75 Django tests with `--keepdb`; that result is not a substitute for verifying the deployed workflows.
 
-1. Open the Render Shell and run `python manage.py createsuperuser` to create a private Django admin account.
-2. Register separate demonstration accounts for Standard User, Moderator, and Administrator. In Django admin, assign their application roles. These roles are separate from Django's staff/superuser permissions.
-3. Use those accounts to create representative discussions and replies in the seeded community sections, then exercise the relevant core-feature actions. Use unique passwords and share them only with the instructor; do not commit them.
+## Remaining live verification
+
+1. Verify the migration result in the Render deploy logs.
+2. If Django admin access is needed, ensure a private Django superuser exists. Render's free instance does not provide Shell/SSH access; use a secure management-command workflow connected to Supabase or a plan that provides shell access. A Django application role named Administrator is separate from Django superuser permission.
+3. Add representative discussions and replies, then verify remaining core workflows such as posting, voting, bookmarks, notifications, reporting, and moderation.
+4. Share only disposable test passwords with the instructor through an approved private channel.
