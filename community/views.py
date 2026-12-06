@@ -21,10 +21,18 @@ from django.views.generic import CreateView, DeleteView, DetailView, ListView, U
 
 from accounts.models import CustomUser
 
-from .forms import ContentReportForm, DiscussionForm, ReplyForm
+from .forms import (
+    CommunitySectionArchiveRequestForm,
+    CommunitySectionForm,
+    CommunitySectionRequestForm,
+    ContentReportForm,
+    DiscussionForm,
+    ReplyForm,
+)
 from .models import (
     Bookmark,
     CommunitySection,
+    CommunitySectionRequest,
     ContentReport,
     Discussion,
     Notification,
@@ -46,6 +54,15 @@ SECTION_SORTS = {
     'oldest': ('created_at', 'pk'),
     'popular': ('-follower_count', '-discussion_count', 'name'),
 }
+
+SECTION_MANAGER_ROLES = (
+    CustomUser.Role.MODERATOR,
+    CustomUser.Role.ADMINISTRATOR,
+)
+
+
+def _can_manage_sections(user):
+    return user.is_authenticated and user.role in SECTION_MANAGER_ROLES
 
 
 def _annotate_discussion_votes(request, queryset):
@@ -145,7 +162,7 @@ def section_list(request):
     if sort not in SECTION_SORTS:
         sort = 'name'
 
-    sections = CommunitySection.objects.all()
+    sections = CommunitySection.objects.filter(archived_at__isnull=True)
     if query:
         sections = sections.filter(
             Q(name__icontains=query) | Q(description__icontains=query)
@@ -154,6 +171,17 @@ def section_list(request):
         discussion_count=Count('discussions', distinct=True),
         follower_count=Count('followers', distinct=True),
     ).order_by(*SECTION_SORTS[sort])
+    can_manage_sections = _can_manage_sections(request.user)
+    pending_requests = CommunitySectionRequest.objects.filter(
+        status=CommunitySectionRequest.Status.PENDING
+    )
+    if (
+        request.user.is_authenticated
+        and request.user.role == CustomUser.Role.MODERATOR
+    ):
+        pending_requests = pending_requests.filter(
+            kind=CommunitySectionRequest.Kind.CREATE
+        )
     return render(
         request,
         'community/section_list.html',
@@ -161,8 +189,215 @@ def section_list(request):
             'sections': sections,
             'search_query': query,
             'selected_sort': sort,
+            'can_manage_sections': can_manage_sections,
+            'pending_section_request_count': (
+                pending_requests.count() if can_manage_sections else 0
+            ),
         },
     )
+
+
+@login_required
+def create_section(request):
+    if not _can_manage_sections(request.user):
+        raise PermissionDenied
+    if request.method not in ('GET', 'POST'):
+        return HttpResponseNotAllowed(['GET', 'POST'])
+
+    form = CommunitySectionForm(
+        request.POST if request.method == 'POST' else None
+    )
+    if request.method == 'POST' and form.is_valid():
+        section = form.save()
+        messages.success(request, f'{section.name} has been created.')
+        return redirect(section)
+    return render(
+        request,
+        'community/section_form.html',
+        {'form': form, 'is_request': False},
+        status=400 if request.method == 'POST' else 200,
+    )
+
+
+@login_required
+def request_section(request):
+    if request.method not in ('GET', 'POST'):
+        return HttpResponseNotAllowed(['GET', 'POST'])
+
+    form = CommunitySectionRequestForm(
+        request.POST if request.method == 'POST' else None
+    )
+    if request.method == 'POST' and form.is_valid():
+        name = form.cleaned_data['name']
+        duplicate_pending_request = CommunitySectionRequest.objects.filter(
+            kind=CommunitySectionRequest.Kind.CREATE,
+            status=CommunitySectionRequest.Status.PENDING,
+            name__iexact=name,
+        ).exists()
+        if duplicate_pending_request:
+            form.add_error(
+                'name',
+                'A request for a section with this name is already pending.',
+            )
+        else:
+            section_request = form.save(commit=False)
+            section_request.requested_by = request.user
+            section_request.kind = CommunitySectionRequest.Kind.CREATE
+            section_request.save()
+            messages.success(
+                request,
+                'Your section request was sent to moderators and administrators.',
+            )
+            return redirect('community:section_list')
+
+    return render(
+        request,
+        'community/section_form.html',
+        {'form': form, 'is_request': True},
+        status=400 if request.method == 'POST' else 200,
+    )
+
+
+@login_required
+def request_section_archive(request, section_slug):
+    if request.method not in ('GET', 'POST'):
+        return HttpResponseNotAllowed(['GET', 'POST'])
+
+    section = get_object_or_404(
+        CommunitySection.objects.filter(archived_at__isnull=True),
+        slug=section_slug,
+    )
+    form = CommunitySectionArchiveRequestForm(
+        request.POST if request.method == 'POST' else None
+    )
+    if request.method == 'POST' and form.is_valid():
+        pending_request = CommunitySectionRequest.objects.filter(
+            kind=CommunitySectionRequest.Kind.ARCHIVE,
+            status=CommunitySectionRequest.Status.PENDING,
+            section=section,
+        ).exists()
+        if pending_request:
+            messages.info(
+                request,
+                'An archive request for this section is already awaiting review.',
+            )
+            return redirect(section)
+
+        CommunitySectionRequest.objects.create(
+            requested_by=request.user,
+            kind=CommunitySectionRequest.Kind.ARCHIVE,
+            section=section,
+            reason=form.cleaned_data['reason'],
+        )
+        messages.success(
+            request,
+            'Your archive request was sent to an administrator.',
+        )
+        return redirect(section)
+
+    return render(
+        request,
+        'community/section_archive_request_form.html',
+        {'form': form, 'section': section},
+        status=400 if request.method == 'POST' else 200,
+    )
+
+
+@login_required
+def section_requests(request):
+    if not _can_manage_sections(request.user):
+        raise PermissionDenied
+
+    requests = CommunitySectionRequest.objects.filter(
+        status=CommunitySectionRequest.Status.PENDING
+    ).select_related('requested_by', 'section')
+    can_review_archives = request.user.role == CustomUser.Role.ADMINISTRATOR
+    if not can_review_archives:
+        requests = requests.filter(kind=CommunitySectionRequest.Kind.CREATE)
+
+    return render(
+        request,
+        'community/section_requests.html',
+        {
+            'section_requests': requests,
+            'can_review_archives': can_review_archives,
+        },
+    )
+
+
+@login_required
+def review_section_request(request, pk, decision):
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    if decision not in ('approve', 'reject'):
+        return HttpResponseBadRequest('Invalid request decision.')
+    if not _can_manage_sections(request.user):
+        raise PermissionDenied
+
+    with transaction.atomic():
+        section_request = get_object_or_404(
+            CommunitySectionRequest.objects.select_for_update(),
+            pk=pk,
+        )
+        if (
+            section_request.kind == CommunitySectionRequest.Kind.ARCHIVE
+            and request.user.role != CustomUser.Role.ADMINISTRATOR
+        ):
+            raise PermissionDenied
+        if section_request.status != CommunitySectionRequest.Status.PENDING:
+            messages.info(request, 'This section request has already been reviewed.')
+            return redirect('community:section_requests')
+
+        if decision == 'approve':
+            if section_request.kind == CommunitySectionRequest.Kind.CREATE:
+                form = CommunitySectionForm(
+                    data={
+                        'name': section_request.name,
+                        'description': section_request.description,
+                    }
+                )
+                if not form.is_valid():
+                    messages.error(
+                        request,
+                        'This request cannot be approved because its name is no '
+                        'longer available. Reject it and ask the member to resubmit.',
+                    )
+                    return redirect('community:section_requests')
+                section = form.save()
+                section_request.section = section
+            elif section_request.kind == CommunitySectionRequest.Kind.ARCHIVE:
+                if section_request.section_id is None:
+                    messages.error(
+                        request,
+                        'This archive request cannot be approved because it has no section.',
+                    )
+                    return redirect('community:section_requests')
+                section = CommunitySection.objects.select_for_update().get(
+                    pk=section_request.section_id
+                )
+                section.archive(request.user)
+            else:
+                return HttpResponseBadRequest('Invalid section request kind.')
+
+            section_request.status = CommunitySectionRequest.Status.APPROVED
+            message = 'Section request approved.'
+        else:
+            section_request.status = CommunitySectionRequest.Status.REJECTED
+            message = 'Section request rejected.'
+
+        section_request.reviewed_by = request.user
+        section_request.reviewed_at = timezone.now()
+        section_request.save(
+            update_fields=(
+                'section',
+                'status',
+                'reviewed_by',
+                'reviewed_at',
+            )
+        )
+
+    messages.success(request, message)
+    return redirect('community:section_requests')
 
 
 class SectionDetailView(DetailView):
@@ -185,6 +420,17 @@ class SectionDetailView(DetailView):
             self.request.user.is_authenticated
             and self.object.followers.filter(pk=self.request.user.pk).exists()
         )
+        context['can_manage_sections'] = _can_manage_sections(
+            self.request.user
+        )
+        context['can_request_archive'] = (
+            self.request.user.is_authenticated
+            and not self.object.is_archived
+            and not self.object.requests.filter(
+                kind=CommunitySectionRequest.Kind.ARCHIVE,
+                status=CommunitySectionRequest.Status.PENDING,
+            ).exists()
+        )
         return context
 
 
@@ -193,7 +439,10 @@ def toggle_follow(request, section_slug):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
 
-    section = get_object_or_404(CommunitySection, slug=section_slug)
+    section = get_object_or_404(
+        CommunitySection.objects.filter(archived_at__isnull=True),
+        slug=section_slug,
+    )
     if section.followers.filter(pk=request.user.pk).exists():
         section.followers.remove(request.user)
         messages.success(request, f'You unfollowed {section.name}.')
@@ -245,7 +494,9 @@ class DiscussionListView(ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context.update(self.filter_values)
-        context['sections'] = CommunitySection.objects.order_by('name')
+        context['sections'] = CommunitySection.objects.filter(
+            archived_at__isnull=True
+        ).order_by('name')
         context['tags'] = Tag.objects.order_by('name')
         return context
 
@@ -273,7 +524,9 @@ class TagDiscussionListView(ListView):
         context = super().get_context_data(**kwargs)
         context['tag'] = self.tag
         context.update(self.filter_values)
-        context['sections'] = CommunitySection.objects.order_by('name')
+        context['sections'] = CommunitySection.objects.filter(
+            archived_at__isnull=True
+        ).order_by('name')
         context['tags'] = Tag.objects.order_by('name')
         return context
 
@@ -287,7 +540,10 @@ class DiscussionCreateView(LoginRequiredMixin, CreateView):
         self.section = None
         section_slug = kwargs.get('section_slug')
         if section_slug:
-            self.section = get_object_or_404(CommunitySection, slug=section_slug)
+            self.section = get_object_or_404(
+                CommunitySection.objects.filter(archived_at__isnull=True),
+                slug=section_slug,
+            )
         return super().dispatch(request, *args, **kwargs)
 
     def get_form(self, form_class=None):
@@ -348,6 +604,8 @@ def add_reply(request, pk):
         return HttpResponseNotAllowed(['POST'])
 
     discussion = get_object_or_404(Discussion, pk=pk)
+    if discussion.section.is_archived:
+        raise PermissionDenied
     form = ReplyForm(request.POST)
     if form.is_valid():
         reply = form.save(commit=False)

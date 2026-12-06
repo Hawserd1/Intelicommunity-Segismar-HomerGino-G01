@@ -11,6 +11,18 @@
         </div>
     </div>
 
+    <div class="button-row button-row-left">
+        {% if user.is_authenticated %}
+            <a class="button button-outline" href="{% url 'community:section_request_create' %}">Request a section</a>
+        {% endif %}
+        {% if can_manage_sections %}
+            <a class="button" href="{% url 'community:section_create' %}">Create a section</a>
+            <a class="button button-outline" href="{% url 'community:section_requests' %}">
+                Review requests{% if pending_section_request_count %} ({{ pending_section_request_count }}){% endif %}
+            </a>
+        {% endif %}
+    </div>
+
     <div class="community-layout">
         <section class="panel">
             <div class="panel-heading">
@@ -58,8 +70,12 @@
                         <h2>No sections match that search.</h2>
                         <p>Try a different keyword or clear your search.</p>
                     {% else %}
-                        <h2>Sections are being set up.</h2>
-                        <p>Community sections will appear here once an administrator creates them.</p>
+                        <h2>No active sections are available.</h2>
+                        {% if user.is_authenticated %}
+                            <p>Request a topic for moderators and administrators to review.</p>
+                        {% else %}
+                            <p>Sign in to request a topic for review.</p>
+                        {% endif %}
                     {% endif %}
                 </div>
             {% endif %}

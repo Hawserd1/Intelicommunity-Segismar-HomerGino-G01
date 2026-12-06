@@ -3,10 +3,11 @@ from django.db.models.deletion import ProtectedError
 from django.test import TestCase
 from django.urls import reverse
 
-from .forms import DiscussionForm
+from .forms import CommunitySectionForm, DiscussionForm
 from .models import (
     Bookmark,
     CommunitySection,
+    CommunitySectionRequest,
     ContentReport,
     Discussion,
     Notification,
@@ -919,3 +920,262 @@ class CommunityFeatureTests(TestCase):
     def test_deleting_a_section_with_discussions_is_protected(self):
         with self.assertRaises(ProtectedError):
             self.section.delete()
+
+
+class CommunitySectionManagementTests(TestCase):
+    def setUp(self):
+        self.member = User.objects.create_user(
+            username='section-member',
+            email='section-member@example.com',
+            password='Safe-password-872!',
+        )
+        self.moderator = User.objects.create_user(
+            username='section-moderator',
+            email='section-moderator@example.com',
+            password='Safe-password-872!',
+            role=User.Role.MODERATOR,
+        )
+        self.administrator = User.objects.create_user(
+            username='section-administrator',
+            email='section-administrator@example.com',
+            password='Safe-password-872!',
+            role=User.Role.ADMINISTRATOR,
+        )
+        self.section = CommunitySection.objects.create(
+            name='Section Management',
+            description='A section used to test section management.',
+        )
+        self.discussion = Discussion.objects.create(
+            section=self.section,
+            author=self.member,
+            title='Existing section discussion',
+            body='This content must remain available after archiving.',
+        )
+
+    def test_member_can_request_a_section_and_moderator_can_approve_it(self):
+        self.client.force_login(self.member)
+        response = self.client.post(
+            reverse('community:section_request_create'),
+            {
+                'name': 'Creative Writing',
+                'description': 'A place to discuss creative writing.',
+            },
+        )
+
+        self.assertRedirects(response, reverse('community:section_list'))
+        section_request = CommunitySectionRequest.objects.get(
+            name='Creative Writing'
+        )
+        self.assertEqual(
+            section_request.status,
+            CommunitySectionRequest.Status.PENDING,
+        )
+        self.assertIsNone(section_request.section)
+
+        self.client.force_login(self.moderator)
+        response = self.client.post(
+            reverse(
+                'community:section_request_review',
+                args=(section_request.pk, 'approve'),
+            )
+        )
+
+        self.assertRedirects(response, reverse('community:section_requests'))
+        section_request.refresh_from_db()
+        self.assertEqual(
+            section_request.status,
+            CommunitySectionRequest.Status.APPROVED,
+        )
+        self.assertEqual(section_request.reviewed_by, self.moderator)
+        self.assertEqual(section_request.section.name, 'Creative Writing')
+
+    def test_administrator_can_approve_a_section_request(self):
+        section_request = CommunitySectionRequest.objects.create(
+            requested_by=self.member,
+            kind=CommunitySectionRequest.Kind.CREATE,
+            name='Language Learning',
+            description='Discuss language learning.',
+        )
+        self.client.force_login(self.administrator)
+
+        response = self.client.post(
+            reverse(
+                'community:section_request_review',
+                args=(section_request.pk, 'approve'),
+            )
+        )
+
+        self.assertRedirects(response, reverse('community:section_requests'))
+        section_request.refresh_from_db()
+        self.assertEqual(
+            section_request.status,
+            CommunitySectionRequest.Status.APPROVED,
+        )
+        self.assertEqual(section_request.section.name, 'Language Learning')
+
+    def test_moderator_and_administrator_can_create_sections_directly(self):
+        for user, name in (
+            (self.moderator, 'Moderator Created'),
+            (self.administrator, 'Administrator Created'),
+        ):
+            with self.subTest(role=user.role):
+                self.client.force_login(user)
+                response = self.client.post(
+                    reverse('community:section_create'),
+                    {
+                        'name': name,
+                        'description': f'{name} description.',
+                    },
+                )
+                section = CommunitySection.objects.get(name=name)
+                self.assertRedirects(response, section.get_absolute_url())
+
+    def test_standard_member_cannot_create_or_review_sections_directly(self):
+        self.client.force_login(self.member)
+
+        create_response = self.client.get(reverse('community:section_create'))
+        self.assertEqual(create_response.status_code, 403)
+
+        review_response = self.client.get(reverse('community:section_requests'))
+        self.assertEqual(review_response.status_code, 403)
+
+    def test_member_can_request_archive_and_only_admin_can_approve_it(self):
+        self.client.force_login(self.member)
+        response = self.client.post(
+            reverse(
+                'community:section_archive_request',
+                args=(self.section.slug,),
+            ),
+            {'reason': 'This topic is no longer active.'},
+        )
+
+        self.assertRedirects(response, self.section.get_absolute_url())
+        section_request = CommunitySectionRequest.objects.get(
+            kind=CommunitySectionRequest.Kind.ARCHIVE,
+            section=self.section,
+        )
+        self.assertEqual(
+            section_request.status,
+            CommunitySectionRequest.Status.PENDING,
+        )
+
+        self.client.force_login(self.moderator)
+        moderator_review = self.client.post(
+            reverse(
+                'community:section_request_review',
+                args=(section_request.pk, 'approve'),
+            )
+        )
+        self.assertEqual(moderator_review.status_code, 403)
+        self.assertFalse(CommunitySection.objects.get(pk=self.section.pk).is_archived)
+
+        self.client.force_login(self.administrator)
+        admin_review = self.client.post(
+            reverse(
+                'community:section_request_review',
+                args=(section_request.pk, 'approve'),
+            )
+        )
+        self.assertRedirects(admin_review, reverse('community:section_requests'))
+
+        self.section.refresh_from_db()
+        section_request.refresh_from_db()
+        self.assertTrue(self.section.is_archived)
+        self.assertEqual(self.section.archived_by, self.administrator)
+        self.assertEqual(
+            section_request.status,
+            CommunitySectionRequest.Status.APPROVED,
+        )
+        self.assertEqual(
+            Discussion.objects.get(pk=self.discussion.pk).section,
+            self.section,
+        )
+        self.assertContains(self.client.get(self.section.get_absolute_url()), 'Existing section discussion')
+
+    def test_archived_sections_are_hidden_but_existing_discussions_remain_readable(self):
+        self.section.archive(self.administrator)
+        self.client.force_login(self.member)
+
+        directory = self.client.get(reverse('community:section_list'))
+        detail = self.client.get(self.section.get_absolute_url())
+        discussion = self.client.get(self.discussion.get_absolute_url())
+        follow = self.client.post(
+            reverse('community:toggle_follow', args=(self.section.slug,))
+        )
+        create_discussion = self.client.get(
+            reverse(
+                'community:section_discussion_create',
+                args=(self.section.slug,),
+            )
+        )
+        reply = self.client.post(
+            reverse('community:reply_create', args=(self.discussion.pk,)),
+            {'body': 'A reply to archived content.'},
+        )
+
+        self.assertNotContains(directory, self.section.name)
+        self.assertContains(detail, 'This section is archived.')
+        self.assertNotContains(detail, 'New discussion')
+        self.assertContains(discussion, self.discussion.title)
+        self.assertEqual(follow.status_code, 404)
+        self.assertEqual(create_discussion.status_code, 404)
+        self.assertEqual(reply.status_code, 403)
+        self.assertFalse(self.section.followers.filter(pk=self.member.pk).exists())
+        self.assertFalse(self.discussion.replies.exists())
+
+    def test_new_discussion_form_excludes_archived_sections(self):
+        archived = CommunitySection.objects.create(
+            name='Archived Choices',
+            description='Not available for new discussions.',
+        )
+        archived.archive(self.administrator)
+        form = DiscussionForm()
+
+        self.assertTrue(
+            form.fields['section'].queryset.filter(pk=self.section.pk).exists()
+        )
+        self.assertFalse(
+            form.fields['section'].queryset.filter(pk=archived.pk).exists()
+        )
+
+    def test_section_form_rejects_existing_name(self):
+        form = CommunitySectionForm(
+            data={
+                'name': self.section.name.lower(),
+                'description': 'A duplicate section.',
+            }
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('name', form.errors)
+
+    def test_pending_duplicate_section_name_is_rejected(self):
+        CommunitySectionRequest.objects.create(
+            requested_by=self.member,
+            kind=CommunitySectionRequest.Kind.CREATE,
+            name='Pending Topic',
+            description='First request.',
+        )
+        other_member = User.objects.create_user(
+            username='another-section-member',
+            email='another-section-member@example.com',
+            password='Safe-password-872!',
+        )
+        self.client.force_login(other_member)
+
+        response = self.client.post(
+            reverse('community:section_request_create'),
+            {
+                'name': 'Pending Topic',
+                'description': 'Duplicate request.',
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            CommunitySectionRequest.objects.filter(
+                kind=CommunitySectionRequest.Kind.CREATE,
+                name__iexact='Pending Topic',
+            ).count(),
+            1,
+        )
