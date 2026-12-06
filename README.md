@@ -51,3 +51,25 @@ Run the full Django test suite from the project root:
 ```
 
 Django uses a separate test database. Make sure your PostgreSQL connection can create and drop that database, and avoid using production data for tests. Add `--keepdb` to reuse the test database between runs.
+
+## Deploying to Render
+
+The project can run on Render while continuing to use its Supabase PostgreSQL database.
+
+1. Push the project to GitHub and create a Render **Web Service** connected to the repository.
+2. Set the Render build command to `bash build.sh`.
+3. Set the start command to:
+
+   ```text
+   python -m gunicorn intelicommunity.wsgi:application --bind 0.0.0.0:$PORT
+   ```
+
+4. Add these environment variables to the Render service. Use your actual Supabase connection values; do not commit them to Git:
+
+   - `DJANGO_SECRET_KEY`: generate a new secret key for production.
+   - `DJANGO_DEBUG`: `False`
+   - `DJANGO_ALLOWED_HOSTS`: your Render hostname, such as `your-service.onrender.com`
+   - `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, and `POSTGRES_PORT`: the database values from Supabase.
+   - `POSTGRES_SSLMODE`: `require`
+
+When `DJANGO_DEBUG=False`, Django trusts Render's forwarded HTTPS protocol, redirects HTTP requests to HTTPS, and marks session and CSRF cookies as secure. The build script installs the dependencies, collects static files, and applies pending migrations. After the first successful deploy, open the Render Shell and run `python manage.py createsuperuser` to create the production admin account.
