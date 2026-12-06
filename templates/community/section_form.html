@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}{% if is_request %}Request a section{% else %}Create a section{% endif %} | Intelicommunity{% endblock %}
+
+{% block content %}
+    <p class="breadcrumbs"><a href="{% url 'community:section_list' %}">Communities</a> / {% if is_request %}Request a section{% else %}Create a section{% endif %}</p>
+    <section class="form-panel">
+        <p class="eyebrow">COMMUNITY SECTIONS</p>
+        <h1>{% if is_request %}Request a community section{% else %}Create a community section{% endif %}</h1>
+        {% if is_request %}
+            <p class="form-intro">Suggest a topic for moderators and administrators to review. If approved, it will appear in the community directory.</p>
+        {% else %}
+            <p class="form-intro">Create a new section for members to explore and discuss.</p>
+        {% endif %}
+        <form class="account-form" method="post">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <div class="button-row button-row-left">
+                <button class="button" type="submit">{% if is_request %}Send request{% else %}Create section{% endif %}</button>
+                <a class="button button-outline" href="{% url 'community:section_list' %}">Cancel</a>
+            </div>
+        </form>
+    </section>
+{% endblock %}
