@@ -52,9 +52,22 @@ Run the full Django test suite from the project root:
 
 Django uses a separate test database. Make sure your PostgreSQL connection can create and drop that database, and avoid using production data for tests. Add `--keepdb` to reuse the test database between runs.
 
-## Deploying to Render
+## Submission links and demonstration accounts
 
-The project can run on Render while continuing to use its Supabase PostgreSQL database.
+- **Deployment URL:** Pending Render deployment.
+- **GitHub repository:** https://github.com/Hawserd1/Intelicommunity-Segismar-HomerGino-G01
+
+The PD2/PD3 reports list these demonstration usernames. Their availability on the hosted database must be verified after deployment. Reset each to a unique, disposable test password before sharing access. Do not publish passwords, the private Django superuser password, or production secrets in this public repository; share test passwords with the instructor through an approved private channel.
+
+| Application role | Test username | Test password |
+| --- | --- | --- |
+| Standard User | Gino | Not published; reset after verification |
+| Moderator | Anthony | Not published; reset after verification |
+| Administrator | Homer | Not published; reset after verification |
+
+## Render deployment (prepared; not yet deployed)
+
+The deployment configuration is prepared to use Render for the Django web service and Supabase for PostgreSQL. The following steps have not yet been performed:
 
 1. Push the project to GitHub and create a Render **Web Service** connected to the repository.
 2. Set the Render build command to `bash build.sh`.
@@ -69,7 +82,14 @@ The project can run on Render while continuing to use its Supabase PostgreSQL da
    - `DJANGO_SECRET_KEY`: generate a new secret key for production.
    - `DJANGO_DEBUG`: `False`
    - `DJANGO_ALLOWED_HOSTS`: your Render hostname, such as `your-service.onrender.com`
+   - `DJANGO_CSRF_TRUSTED_ORIGINS`: the HTTPS origin, such as `https://your-service.onrender.com`
    - `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, and `POSTGRES_PORT`: the database values from Supabase.
    - `POSTGRES_SSLMODE`: `require`
 
-When `DJANGO_DEBUG=False`, Django trusts Render's forwarded HTTPS protocol, redirects HTTP requests to HTTPS, and marks session and CSRF cookies as secure. The build script installs the dependencies, collects static files, and applies pending migrations. After the first successful deploy, open the Render Shell and run `python manage.py createsuperuser` to create the production admin account.
+When `DJANGO_DEBUG=False`, Django trusts Render's forwarded HTTPS protocol, redirects HTTP requests to HTTPS, and marks session and CSRF cookies as secure. The build script installs the dependencies, collects static files, and applies pending migrations.
+
+After the first successful deploy:
+
+1. Open the Render Shell and run `python manage.py createsuperuser` to create a private Django admin account.
+2. Register separate demonstration accounts for Standard User, Moderator, and Administrator. In Django admin, assign their application roles. These roles are separate from Django's staff/superuser permissions.
+3. Use those accounts to create representative discussions and replies in the seeded community sections, then exercise the relevant core-feature actions. Use unique passwords and share them only with the instructor; do not commit them.
