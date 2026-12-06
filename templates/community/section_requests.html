@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}Community section requests | Intelicommunity{% endblock %}
+
+{% block content %}
+    <p class="breadcrumbs"><a href="{% url 'community:section_list' %}">Communities</a> / Requests</p>
+    <section class="content-heading">
+        <div>
+            <p class="eyebrow">COMMUNITY MANAGEMENT</p>
+            <h1>Community section requests</h1>
+            <p>Review section creation requests. Only administrators can decide archive requests.</p>
+        </div>
+    </section>
+
+    {% for section_request in section_requests %}
+        <section class="panel dashboard-role-panel">
+            <div class="panel-heading">
+                <div>
+                    {% if section_request.kind == 'CREATE' %}
+                        <h2>Create: {{ section_request.name }}</h2>
+                        <p>Requested by {{ section_request.requested_by.username }} on {{ section_request.created_at|date:"M j, Y" }}</p>
+                    {% else %}
+                        <h2>Archive: {{ section_request.section.name }}</h2>
+                        <p>Requested by {{ section_request.requested_by.username }} on {{ section_request.created_at|date:"M j, Y" }}</p>
+                    {% endif %}
+                </div>
+                {% if section_request.kind == 'ARCHIVE' and section_request.section %}
+                    <a class="button button-outline button-small" href="{{ section_request.section.get_absolute_url }}">View section</a>
+                {% endif %}
+            </div>
+            {% if section_request.kind == 'CREATE' %}
+                <p>{{ section_request.description|linebreaksbr }}</p>
+            {% elif section_request.reason %}
+                <p>{{ section_request.reason|linebreaksbr }}</p>
+            {% else %}
+                <p>No reason was provided.</p>
+            {% endif %}
+            <div class="button-row button-row-left">
+                <form method="post" action="{% url 'community:section_request_review' section_request.pk 'approve' %}">
+                    {% csrf_token %}
+                    <button class="button" type="submit">Approve</button>
+                </form>
+                <form method="post" action="{% url 'community:section_request_review' section_request.pk 'reject' %}">
+                    {% csrf_token %}
+                    <button class="button button-outline" type="submit">Reject</button>
+                </form>
+            </div>
+        </section>
+    {% empty %}
+        <section class="panel empty-state">
+            <h2>No requests are waiting for review.</h2>
+            <p>New community section requests will appear here.</p>
+        </section>
+    {% endfor %}
+{% endblock %}

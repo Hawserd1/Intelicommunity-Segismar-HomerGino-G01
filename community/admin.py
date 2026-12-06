@@ -5,9 +5,13 @@ from .models import CommunitySection, Discussion, Reply, Tag
 
 @admin.register(CommunitySection)
 class CommunitySectionAdmin(admin.ModelAdmin):
-    list_display = ('name', 'slug', 'follower_count', 'created_at')
+    list_display = ('name', 'slug', 'follower_count', 'created_at', 'archived_at')
+    list_filter = ('archived_at',)
     search_fields = ('name', 'description')
     prepopulated_fields = {'slug': ('name',)}
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
     @admin.display(description='Followers')
     def follower_count(self, section):

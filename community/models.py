@@ -25,6 +25,14 @@ class CommunitySection(models.Model):
         blank=True,
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    archived_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='archived_community_sections',
+        null=True,
+        blank=True,
+    )
 
     class Meta:
         ordering = ('name',)
@@ -37,8 +45,69 @@ class CommunitySection(models.Model):
     def get_absolute_url(self):
         return reverse('community:section_detail', kwargs={'slug': self.slug})
 
+    def archive(self, user):
+        if self.archived_at is not None:
+            return False
+
+        self.archived_at = timezone.now()
+        self.archived_by = user
+        self.save(update_fields=('archived_at', 'archived_by'))
+        return True
+
+    @property
+    def is_archived(self):
+        return self.archived_at is not None
+
     def __str__(self):
         return self.name
+
+
+class CommunitySectionRequest(models.Model):
+    class Kind(models.TextChoices):
+        CREATE = 'CREATE', 'Create section'
+        ARCHIVE = 'ARCHIVE', 'Archive section'
+
+    class Status(models.TextChoices):
+        PENDING = 'PENDING', 'Pending'
+        APPROVED = 'APPROVED', 'Approved'
+        REJECTED = 'REJECTED', 'Rejected'
+
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='community_section_requests',
+    )
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    status = models.CharField(
+        max_length=10,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    section = models.ForeignKey(
+        CommunitySection,
+        on_delete=models.PROTECT,
+        related_name='requests',
+        null=True,
+        blank=True,
+    )
+    name = models.CharField(max_length=80, blank=True)
+    description = models.TextField(blank=True)
+    reason = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='reviewed_community_section_requests',
+        null=True,
+        blank=True,
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ('-created_at', '-pk')
+
+    def __str__(self):
+        return f'{self.get_kind_display()} request from {self.requested_by}'
 
 
 class Discussion(models.Model):

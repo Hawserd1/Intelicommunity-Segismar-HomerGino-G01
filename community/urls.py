@@ -6,6 +6,27 @@ app_name = 'community'
 
 urlpatterns = [
     path('communities/', views.section_list, name='section_list'),
+    path('communities/create/', views.create_section, name='section_create'),
+    path(
+        'communities/request/',
+        views.request_section,
+        name='section_request_create',
+    ),
+    path(
+        'communities/requests/',
+        views.section_requests,
+        name='section_requests',
+    ),
+    path(
+        'communities/requests/<int:pk>/<slug:decision>/',
+        views.review_section_request,
+        name='section_request_review',
+    ),
+    path(
+        'communities/<slug:section_slug>/archive/request/',
+        views.request_section_archive,
+        name='section_archive_request',
+    ),
     path('communities/<slug:slug>/', views.SectionDetailView.as_view(), name='section_detail'),
     path('communities/<slug:section_slug>/follow/', views.toggle_follow, name='toggle_follow'),
     path('communities/<slug:section_slug>/discussions/new/', views.DiscussionCreateView.as_view(), name='section_discussion_create'),
