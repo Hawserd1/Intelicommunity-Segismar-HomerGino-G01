@@ -70,9 +70,9 @@ The PD2/PD3 reports list these usernames. All three accounts have been confirmed
 
 | Application role | Test username | Password | Live verification |
 | --- | --- | --- | --- |
-| Standard User | Gino | H@wserd3 | Verified |
-| Moderator | Anthony | H@wserd3 | Verified |
-| Administrator | Homer | H@wserd3 | Verified |
+| Standard User | Gino | Not published | Verified |
+| Moderator | Anthony | Not published | Verified |
+| Administrator | Homer | Not published | Verified |
 
 ## Render deployment configuration
 
